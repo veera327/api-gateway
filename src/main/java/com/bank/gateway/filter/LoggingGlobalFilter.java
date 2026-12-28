@@ -49,8 +49,7 @@ public class LoggingGlobalFilter implements GlobalFilter {
 
         System.out.println("REQUEST RECEIVED: " + path);
 
-        return Mono.delay(Duration.ofSeconds(5))
-                .then(chain.filter(modifiedExchange))
+        return chain.filter(modifiedExchange)
                 .then(Mono.fromRunnable(() -> {
 
                     System.out.println(
