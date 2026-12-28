@@ -1,8 +1,11 @@
 package com.bank.gateway.filter;
 
+import java.nio.charset.StandardCharsets;
+
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -37,7 +40,20 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
 
                     response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
 
-                    return response.setComplete();
+                    String message = """
+                            {
+                                "status": 429,
+                                "error": "Too Many Requests",
+                                "message": "Request limit exceeded. Maximum 5 requests allowed per minute across all APIs.",
+                                "retryAfter": "Please try again after the rate limit window expires."
+                            }
+                            """;
+
+                    DataBuffer buffer = response.bufferFactory()
+                            .wrap(message.getBytes(StandardCharsets.UTF_8));
+
+                    return response.writeWith(Mono.just(buffer));
+                    
                 });
     }
 
