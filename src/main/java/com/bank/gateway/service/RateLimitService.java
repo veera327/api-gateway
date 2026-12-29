@@ -5,6 +5,8 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import java.util.List;
 
 import reactor.core.publisher.Mono;
 
@@ -21,25 +23,45 @@ public class RateLimitService {
     @Value("${rate.limit.window-seconds}")
     private long windowSeconds;
 
-    public RateLimitService(
-            ReactiveStringRedisTemplate redisTemplate) {
-        this.redisTemplate = redisTemplate;
-    }
+    private final DefaultRedisScript<Long> rateLimitScript;
 
+    public RateLimitService(ReactiveStringRedisTemplate redisTemplate) {
+        this.redisTemplate = redisTemplate;
+
+        this.rateLimitScript = new DefaultRedisScript<>();
+
+        this.rateLimitScript.setScriptText("""
+            local count = redis.call('INCR', KEYS[1])
+
+            if count == 1 then
+                redis.call('EXPIRE', KEYS[1], ARGV[1])
+            end
+
+            return count
+            """);
+
+        this.rateLimitScript.setResultType(Long.class);
+    }
+    
     public Mono<Boolean> isAllowed() {
 
-        return redisTemplate.opsForValue()
-                .increment(KEY)
-                .flatMap(count -> {
-
-                    if (count == 1) {
-                        return redisTemplate.expire(
-                                KEY,
-                                Duration.ofSeconds(windowSeconds)
-                        ).thenReturn(true);
-                    }
-
-                    return Mono.just(count <= requestLimit);
-                });
+        return redisTemplate.execute(
+                rateLimitScript,
+                List.of(KEY),
+                String.valueOf(windowSeconds)
+        )
+        .next()
+        .map(count -> count <= requestLimit);
     }
+
+	/* 
+	 * public Mono<Boolean> isAllowed() {
+	 * 
+	 * return redisTemplate.opsForValue() .increment(KEY) .flatMap(count -> {
+	 * 
+	 * if (count == 1) { return redisTemplate.expire( KEY,
+	 * Duration.ofSeconds(windowSeconds) ).thenReturn(true); }
+	 * 
+	 * return Mono.just(count <= requestLimit); }); }
+	 */
 }
