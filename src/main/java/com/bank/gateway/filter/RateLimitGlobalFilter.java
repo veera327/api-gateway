@@ -1,3 +1,4 @@
+
 package com.bank.gateway.filter;
 
 import java.nio.charset.StandardCharsets;
@@ -7,6 +8,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -36,24 +38,38 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
                         return chain.filter(exchange);
                     }
 
-                    ServerHttpResponse response = exchange.getResponse();
+                    return rateLimitService.getRemainingTime()
+                            .defaultIfEmpty(0L)
+                            .flatMap(ttl -> {
 
-                    response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
+                                ServerHttpResponse response =
+                                        exchange.getResponse();
 
-                    String message = """
-                            {
-                                "status": 429,
-                                "error": "Too Many Requests",
-                                "message": "Request limit exceeded. Maximum 5 requests allowed per minute across all APIs.",
-                                "retryAfter": "Please try again after the rate limit window expires."
-                            }
-                            """;
+                                response.setStatusCode(
+                                        HttpStatus.TOO_MANY_REQUESTS);
 
-                    DataBuffer buffer = response.bufferFactory()
-                            .wrap(message.getBytes(StandardCharsets.UTF_8));
+                                response.getHeaders().set(
+                                        "Retry-After",
+                                        String.valueOf(Math.max(ttl, 0))
+                                );
 
-                    return response.writeWith(Mono.just(buffer));
-                    
+                                response.getHeaders().setContentType(
+                                        MediaType.APPLICATION_JSON);
+
+                                String message = """
+                                        {
+                                          "status": 429,
+                                          "error": "Too Many Requests",
+                                          "message": "Request limit exceeded. Please retry later."
+                                        }
+                                        """;
+
+                                DataBuffer buffer = response.bufferFactory()
+                                        .wrap(message.getBytes(
+                                                StandardCharsets.UTF_8));
+
+                                return response.writeWith(Mono.just(buffer));
+                            });
                 });
     }
 

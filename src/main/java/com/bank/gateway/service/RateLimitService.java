@@ -64,4 +64,9 @@ public class RateLimitService {
 	 * 
 	 * return Mono.just(count <= requestLimit); }); }
 	 */
+    
+    public Mono<Long> getRemainingTime() {
+        return redisTemplate.getExpire(KEY)
+        		 .map(Duration::getSeconds);
+    }
 }
