@@ -26,24 +26,35 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
         this.rateLimitService = rateLimitService;
     }
 
-    @Override
-    public Mono<Void> filter(
-            ServerWebExchange exchange,
-            GatewayFilterChain chain) {
 
-        return rateLimitService.isAllowed()
-                .flatMap(allowed -> {
+@Override
+public Mono<Void> filter(
+        ServerWebExchange exchange,
+        GatewayFilterChain chain) {
 
-                    if (allowed) {
-                        return chain.filter(exchange);
-                    }
+    return rateLimitService.isAllowed()
 
-                    return rateLimitService.getRemainingTime()
-                            .defaultIfEmpty(0L)
-                            .flatMap(ttl -> write429Response(exchange, ttl));
-                })
-                .onErrorResume(error -> write503Response(exchange));
-    }
+            // Handle errors from the Redis rate-limit check
+            .onErrorResume(error ->
+                    write503Response(exchange)
+                            .then(Mono.empty())
+            )
+
+            .flatMap(allowed -> {
+
+                if (allowed) {
+                    return chain.filter(exchange);
+                }
+
+                return rateLimitService.getRemainingTime()
+                        .defaultIfEmpty(0L)
+                        .onErrorResume(error -> Mono.just(0L))
+                        .flatMap(ttl ->
+                                write429Response(exchange, ttl)
+                        );
+            });
+}
+
 
     private Mono<Void> write429Response(
             ServerWebExchange exchange, Long ttl) {
