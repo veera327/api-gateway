@@ -40,37 +40,62 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
 
                     return rateLimitService.getRemainingTime()
                             .defaultIfEmpty(0L)
-                            .flatMap(ttl -> {
+                            .flatMap(ttl -> write429Response(exchange, ttl));
+                })
+                .onErrorResume(error -> write503Response(exchange));
+    }
 
-                                ServerHttpResponse response =
-                                        exchange.getResponse();
+    private Mono<Void> write429Response(
+            ServerWebExchange exchange, Long ttl) {
 
-                                response.setStatusCode(
-                                        HttpStatus.TOO_MANY_REQUESTS);
+        ServerHttpResponse response = exchange.getResponse();
 
-                                response.getHeaders().set(
-                                        "Retry-After",
-                                        String.valueOf(Math.max(ttl, 0))
-                                );
+        response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
 
-                                response.getHeaders().setContentType(
-                                        MediaType.APPLICATION_JSON);
+        response.getHeaders().set(
+                "Retry-After",
+                String.valueOf(Math.max(ttl, 0))
+        );
 
-                                String message = """
-                                        {
-                                          "status": 429,
-                                          "error": "Too Many Requests",
-                                          "message": "Request limit exceeded. Please retry later."
-                                        }
-                                        """;
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
-                                DataBuffer buffer = response.bufferFactory()
-                                        .wrap(message.getBytes(
-                                                StandardCharsets.UTF_8));
+        String message = """
+                {
+                  "status": 429,
+                  "error": "Too Many Requests",
+                  "message": "Request limit exceeded. Please retry later."
+                }
+                """;
 
-                                return response.writeWith(Mono.just(buffer));
-                            });
-                });
+        return writeResponse(response, message);
+    }
+
+    private Mono<Void> write503Response(ServerWebExchange exchange) {
+
+        ServerHttpResponse response = exchange.getResponse();
+
+        response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+
+        String message = """
+                {
+                  "status": 503,
+                  "error": "Service Unavailable",
+                  "message": "Rate limiting service is temporarily unavailable."
+                }
+                """;
+
+        return writeResponse(response, message);
+    }
+
+    private Mono<Void> writeResponse(
+            ServerHttpResponse response, String message) {
+
+        DataBuffer buffer = response.bufferFactory()
+                .wrap(message.getBytes(StandardCharsets.UTF_8));
+
+        return response.writeWith(Mono.just(buffer));
     }
 
     @Override
