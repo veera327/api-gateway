@@ -1,6 +1,5 @@
 package com.bank.gateway.filter;
 
-import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -19,17 +18,22 @@ public class LoggingGlobalFilter implements GlobalFilter {
             ServerWebExchange exchange,
             GatewayFilterChain chain) {
 
+        System.out.println(
+            "Thread: " + Thread.currentThread().getName()
+        );
+
         String path = exchange.getRequest()
                 .getURI()
                 .getPath();
+
         String correlationId = exchange.getRequest()
                 .getHeaders()
                 .getFirst("X-Correlation-ID");
-    
+
         if (correlationId == null || correlationId.isBlank()) {
             correlationId = UUID.randomUUID().toString();
         }
-        
+
         ServerHttpRequest request = exchange.getRequest()
                 .mutate()
                 .header("X-Correlation-ID", correlationId)
@@ -42,23 +46,21 @@ public class LoggingGlobalFilter implements GlobalFilter {
 
         long startTime = System.currentTimeMillis();
 
-        System.out.println(
-                "REQUEST RECEIVED: " + path
-        );
+        System.out.println("REQUEST RECEIVED: " + path);
 
         return chain.filter(modifiedExchange)
                 .then(Mono.fromRunnable(() -> {
 
+                    System.out.println(
+                        "Completed: " + Thread.currentThread().getName()
+                    );
+
                     long executionTime =
                             System.currentTimeMillis() - startTime;
 
+                    System.out.println("RESPONSE COMPLETED: " + path);
                     System.out.println(
-                            "RESPONSE COMPLETED: " + path
-                    );
-
-                    System.out.println(
-                            "Execution Time: "
-                            + executionTime + " ms"
+                        "Execution Time: " + executionTime + " ms"
                     );
                 }));
     }
